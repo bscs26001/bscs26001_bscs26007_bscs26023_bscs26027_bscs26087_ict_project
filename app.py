@@ -1,5 +1,6 @@
 """Road safety maps: Toronto road-level crashes and custom data views."""
 from pathlib import Path
+from html import escape
 import re
 
 import pandas as pd
@@ -109,6 +110,41 @@ def usable_values(values, limit=100):
     return clean.value_counts().head(limit).index.astype(str).tolist()
 
 
+def uploaded_choices(values, query="", limit=150):
+    """Return usable upload values, searching all values while capping the menu size."""
+    clean = values.dropna().astype(str).str.strip()
+    excluded = ("nan", "none", "unknown", "n/a", "na", "null", "not available", "not recorded", "road not named", "location not named", "unspecified")
+    clean = clean[clean.ne("") & ~clean.str.casefold().isin(excluded)]
+    counts = clean.value_counts()
+    if limit is None:
+        choices = counts.index.astype(str).tolist()
+        return sorted(choices, key=str.casefold), len(choices)
+    if query.strip():
+        needle = query.strip().casefold()
+        matches = counts[[needle in str(value).casefold() for value in counts.index]]
+        return matches.head(limit).index.astype(str).tolist(), len(matches)
+    return counts.head(limit).index.astype(str).tolist(), len(counts)
+
+
+def upload_column_candidates(frame, kind):
+    """Find likely road or crash-type columns in varied user CSV headers."""
+    normalized = {column: re.sub(r"[^a-z0-9]", "", str(column).casefold()) for column in frame.columns}
+    if kind == "road":
+        markers = ("onstreet", "road", "street", "crossstreet", "intersection", "location", "address", "offstreet", "highway", "route")
+        priority = ("onstreetname", "roadname", "streetname", "road", "street", "crossstreetname", "crossstreet", "intersection", "address", "location")
+    else:
+        markers = ("crashtype", "collisiontype", "collisionconfiguration", "impacttype", "injurytype", "severity", "accidentclass", "acclass", "contributingfactor")
+        priority = ("crashtype", "collisiontype", "collisionconfiguration", "impacttype", "injurytype", "severity", "accidentclass", "acclass", "contributingfactor")
+    candidates = [
+        column for column, name in normalized.items()
+        if any(marker in name for marker in markers)
+        and (kind == "road" or frame[column].nunique(dropna=True) <= 1000)
+    ]
+    rank = {name: index for index, name in enumerate(priority)}
+    candidates.sort(key=lambda column: (min((rank[key] for key in rank if key in normalized[column]), default=len(rank)), str(column).casefold()))
+    return candidates
+
+
 def values_as_years(values, column_name):
     name = re.sub(r"[^a-z0-9]", "", str(column_name).casefold())
     if "year" in name:
@@ -169,27 +205,48 @@ def cached_kartaview_photos(latitude, longitude, radius_m):
 st.markdown("""
 <style>
 .block-container {max-width: 1320px; padding-top: 1.5rem; padding-bottom: 3rem;}
-[data-testid="stAppViewContainer"] {background: radial-gradient(ellipse at 18% 0%, #183b47 0%, #0b1220 46%, #0b1220 100%);}
+[data-testid="stAppViewContainer"] {background:radial-gradient(ellipse at 8% 0%,rgba(20,91,91,.44) 0%,transparent 34%),radial-gradient(ellipse at 92% 8%,rgba(153,94,29,.17) 0%,transparent 30%),linear-gradient(145deg,#101e2b 0%,#0c1420 64%,#121b25 100%)!important;}
 [data-testid="stHeader"] {background: transparent;}
-.road-hero {padding: 1.5rem 1.8rem; margin: 0 0 1.1rem; border: 1px solid #31515d; border-radius: 22px; background: linear-gradient(112deg, rgba(18,52,61,.96), rgba(17,28,45,.94) 62%, rgba(55,45,36,.9)); box-shadow: 0 16px 48px rgba(0,0,0,.2);}
+.road-hero {position:relative; overflow:hidden; padding:1.6rem 1.9rem; margin:0 0 1.1rem; border:1px solid rgba(190,226,229,.3); border-radius:22px; background:linear-gradient(112deg,rgba(18,67,72,.84),rgba(17,31,48,.76) 62%,rgba(91,63,31,.72)); box-shadow:0 18px 52px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.15); backdrop-filter:blur(18px) saturate(140%); -webkit-backdrop-filter:blur(18px) saturate(140%);}
+.road-hero:after {content:""; position:absolute; inset:0 auto 0 0; width:4px; background:linear-gradient(#52d1bd,#f1b64c,#e65d57); box-shadow:0 0 18px rgba(82,209,189,.45);}
 .road-kicker {color:#79dfc4; text-transform:uppercase; letter-spacing:.16em; font-size:.72rem; font-weight:800;}
 .road-title {font-size:2.25rem; line-height:1.1; margin:.45rem 0 .5rem; font-weight:800; color:#f2f7f8;}
 .road-subtitle {font-size:1rem; color:#c0d0d4; max-width:850px; margin:0;}
-[data-testid="stTabs"] [data-baseweb="tab-list"] {gap:.45rem; border-bottom:1px solid #42616b; padding:0 .2rem;}
-[data-testid="stTabs"] [data-baseweb="tab"] {height:3.2rem; padding:0 1.15rem; border:1px solid transparent; border-radius:12px 12px 0 0; color:#c1d0d4; background:rgba(15,28,40,.78); transition:background .15s ease, border-color .15s ease, color .15s ease;}
+[data-testid="stTabs"] [data-baseweb="tab-list"] {gap:.5rem; border-bottom:1px solid rgba(128,177,184,.45); padding:.15rem .2rem; background:linear-gradient(90deg,rgba(23,46,58,.38),transparent);}
+[data-testid="stTabs"] [data-baseweb="tab"] {height:3.2rem; padding:0 1.2rem; border:1px solid rgba(157,198,204,.12); border-radius:13px 13px 0 0; color:#c1d0d4; background:linear-gradient(145deg,rgba(24,43,56,.76),rgba(16,29,42,.56)); transition:background .22s ease, border-color .22s ease, color .22s ease, transform .22s ease; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);}
 [data-testid="stTabs"] [data-baseweb="tab"]:hover {background:rgba(49,88,99,.82); color:#fff; border-color:#5f8b96;}
 [data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {background:linear-gradient(145deg,#1c5860,#16404c); color:#fff; border-color:#73d8c0; box-shadow:0 -2px 16px rgba(86,218,188,.18), inset 0 0 0 1px rgba(255,255,255,.07); font-weight:750;}
-[data-baseweb="popover"] {z-index:10000!important;}
-[data-baseweb="popover"] > div, [data-baseweb="menu"] {background:#101d2b!important; border:1px solid #64818d!important; border-radius:12px!important; box-shadow:0 18px 44px rgba(0,0,0,.62)!important;}
-[role="listbox"] {background:#101d2b!important; border:1px solid #64818d!important; box-shadow:0 18px 44px rgba(0,0,0,.62)!important;}
-[role="option"] {background:#101d2b!important; color:#edf6f7!important;}
-[role="option"]:hover, [role="option"][aria-selected="true"] {background:#24505b!important; color:#fff!important;}
-[data-baseweb="select"] > div {background:#172634; border-color:#526d79;}
-[data-baseweb="select"]:focus-within > div {border-color:#78dfc6; box-shadow:0 0 0 2px rgba(120,223,198,.18);}
-[data-testid="stMetric"] {background:rgba(19,35,48,.8); border:1px solid #2d4351; border-radius:16px; padding:1rem 1.1rem;}
+[data-baseweb="popover"] {z-index:10000!important; animation: menu-appear .18s ease-out both;}
+[data-baseweb="popover"] > div, [data-baseweb="menu"] {background:rgba(17,31,44,.94)!important; border:1px solid rgba(157,198,204,.48)!important; border-radius:14px!important; box-shadow:0 18px 44px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.08)!important; backdrop-filter:blur(16px) saturate(130%); -webkit-backdrop-filter:blur(16px) saturate(130%); overflow:hidden;}
+[role="listbox"] {background:rgba(17,31,44,.96)!important; border:1px solid rgba(157,198,204,.48)!important; border-radius:14px!important; box-shadow:0 18px 44px rgba(0,0,0,.42)!important; backdrop-filter:blur(16px) saturate(130%); -webkit-backdrop-filter:blur(16px) saturate(130%);}
+[role="option"] {background:transparent!important; color:#edf6f7!important; transition:background .16s ease, padding .16s ease;}
+[role="option"]:hover, [role="option"][aria-selected="true"] {background:rgba(44,103,112,.72)!important; color:#fff!important;}
+[data-baseweb="select"] > div {background:linear-gradient(120deg,rgba(31,53,66,.92),rgba(23,38,52,.9))!important; border:1px solid rgba(127,169,178,.6)!important; border-radius:12px!important; box-shadow:inset 0 1px rgba(255,255,255,.06); transition:border-color .2s ease,box-shadow .2s ease,background .2s ease;}
+[data-baseweb="select"]:hover > div {border-color:rgba(124,216,198,.82)!important;}
+[data-baseweb="select"]:focus-within > div {border-color:#78dfc6!important; box-shadow:0 0 0 3px rgba(120,223,198,.2),0 8px 24px rgba(0,0,0,.14);}
+[data-testid="stSpinner"] {display:inline-flex; align-items:center; width:max-content; max-width:100%; padding:.55rem .8rem; border:1px solid rgba(143,190,198,.3); border-radius:12px; background:linear-gradient(120deg,rgba(24,54,67,.82),rgba(21,38,54,.78))!important; box-shadow:0 8px 24px rgba(0,0,0,.16),inset 0 1px rgba(255,255,255,.07); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); color:#e8f3f4;}
+[data-testid="stSpinner"] > div, .stSpinner > div {background:transparent!important;}
+[data-testid="stSpinner"] p, .stSpinner p, [data-testid="stStatusWidget"] p {color:#e8f3f4!important;}
+[data-testid="stStatusWidget"] {background:rgba(22,43,57,.82)!important; border:1px solid rgba(143,190,198,.28)!important; border-radius:12px!important; box-shadow:0 8px 24px rgba(0,0,0,.16)!important; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);}
+[data-testid="stMetric"] {background:linear-gradient(145deg,rgba(28,51,65,.72),rgba(19,35,48,.66)); border:1px solid rgba(126,166,176,.28); border-radius:16px; padding:1rem 1.1rem; box-shadow:inset 0 1px rgba(255,255,255,.06); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);}
 [data-testid="stMetricValue"] {color:#f3f8f9;}
-[data-testid="stExpander"] {border-color:#304553; border-radius:14px;}
-div.stButton > button[kind="primary"] {background:linear-gradient(100deg,#1a9d86,#65c9ad); color:#071b1a; border:0; font-weight:800;}
+[data-testid="stExpander"] {border:1px solid rgba(126,166,176,.3); border-radius:14px; background:rgba(20,37,51,.4); transition:border-color .2s ease, background .2s ease;}
+[data-testid="stExpander"]:hover {border-color:rgba(126,205,190,.55); background:rgba(26,49,62,.52);}
+div.stButton > button[kind="primary"] {background:linear-gradient(100deg,#1a9d86,#65c9ad); color:#071b1a; border:0; font-weight:800; transition:transform .18s ease, box-shadow .18s ease;}
+div.stButton > button[kind="primary"]:hover {transform:translateY(-1px); box-shadow:0 7px 22px rgba(38,190,158,.23);}
+.road-safety-card {display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.9rem 1.1rem; margin:.75rem 0 1rem; border:1px solid rgba(255,255,255,.16); border-radius:16px; background:linear-gradient(110deg,rgba(27,48,62,.74),rgba(20,35,50,.64)); box-shadow:0 12px 32px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.08); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);}
+.road-safety-title {font-weight:750; color:#f2f7f8; font-size:1.02rem;}
+.road-safety-note {color:#b9cbd0; font-size:.86rem; margin-top:.18rem;}
+.road-safety-badge {min-width:104px; text-align:center; padding:.55rem .9rem; border-radius:12px; color:#fff; font-weight:850; letter-spacing:.04em; text-transform:uppercase; animation:safety-pulse 2.4s ease-in-out infinite; box-shadow:0 0 18px currentColor;}
+.road-safety-safe {background:linear-gradient(135deg,#1972bb,#3399ec); color:#d8efff;}
+.road-safety-caution {background:linear-gradient(135deg,#ba7912,#edb631); color:#fff0bf;}
+.road-safety-risky {background:linear-gradient(135deg,#ad3038,#e44e55); color:#ffe1e3;}
+.road-description-header {display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.75rem 1rem; margin:.8rem 0 .65rem; border:1px solid rgba(137,185,192,.38); border-radius:16px; background:linear-gradient(120deg,rgba(26,58,70,.86),rgba(18,36,52,.82)); box-shadow:0 10px 28px rgba(0,0,0,.19),inset 0 1px rgba(255,255,255,.1); backdrop-filter:blur(16px) saturate(130%); -webkit-backdrop-filter:blur(16px) saturate(130%);}
+.road-description-heading {font-size:.8rem; font-weight:850; letter-spacing:.12em; text-transform:uppercase; color:#9ce5d3;}
+.road-description-details {padding:.85rem 1rem; margin:0 0 1rem; border:1px solid rgba(137,185,192,.24); border-radius:14px; background:linear-gradient(120deg,rgba(24,43,57,.62),rgba(17,31,45,.58)); box-shadow:inset 0 1px rgba(255,255,255,.06);}
+@keyframes menu-appear {from {opacity:0; transform:translateY(-4px) scale(.99);} to {opacity:1; transform:translateY(0) scale(1);}}
+@keyframes safety-pulse {0%,100% {filter:brightness(1); box-shadow:0 0 10px currentColor;} 50% {filter:brightness(1.13); box-shadow:0 0 21px currentColor;}}
+@media (prefers-reduced-motion: reduce) {*,*::before,*::after {animation-duration:.01ms!important; animation-iteration-count:1!important; scroll-behavior:auto!important; transition-duration:.01ms!important;}}
 </style>
 <div class="road-hero">
   <div class="road-kicker">ROAD SIGNAL · CRASH PATTERNS → SAFER STREETS</div>
@@ -221,6 +278,7 @@ with toronto_tab:
     chosen_type = st.selectbox("Crash type", type_choices, key="toronto_type")
     if chosen_type != "All crash types":
         road_data = road_data[road_data["crash_type"] == chosen_type]
+    comparison_data = road_data.copy()
     road_choices = ["All roads and intersections"] + sorted(road_data["road"].dropna().unique().tolist())
     chosen_road = st.selectbox("Find a road or intersection", road_choices, key="toronto_road")
     if chosen_road != "All roads and intersections":
@@ -258,6 +316,31 @@ with toronto_tab:
         tooltip={"text": "{road}\nCrash type: {crash_type}"}, map_style="light",
     )
     st.pydeck_chart(deck, width="stretch", height=560)
+    if not comparison_data.empty:
+        road_counts = comparison_data.groupby("road").size().sort_values()
+        description_road = chosen_road if chosen_road != "All roads and intersections" else str(road_counts.idxmax())
+        description_rows = road_data if chosen_road != "All roads and intersections" else comparison_data[comparison_data["road"] == description_road]
+        selected_count = int(description_rows.shape[0])
+        percentile = float(road_counts.rank(pct=True, method="average").get(description_road, 0.5))
+        if percentile <= 1 / 3:
+            status, style = "Safe", "safe"
+        elif percentile <= 2 / 3:
+            status, style = "Caution", "caution"
+        else:
+            status, style = "Risky", "risky"
+        most_common = description_rows["crash_type"].mode()
+        common_text = str(most_common.iloc[0]) if not most_common.empty else "type not recorded"
+        road_label = escape(description_road)
+        common_label = escape(common_text)
+        description_label = "Selected road" if chosen_road != "All roads and intersections" else "Most recorded road · choose a road above to change"
+        st.markdown(
+            f'<div class="road-description-header"><div class="road-description-heading">Road description · {description_label}</div>'
+            f'<div class="road-safety-badge road-safety-{style}">{status}</div></div>'
+            f'<div class="road-description-details"><div class="road-safety-title">{road_label}</div>'
+            f'<div class="road-safety-note">{selected_count:,} recorded incidents · Most common crash type: {common_label}</div>'
+            f'<div class="road-safety-note">Category compares recorded counts with other roads under the current filters; counts are not adjusted for traffic volume.</div></div>',
+            unsafe_allow_html=True,
+        )
     if densest_zone:
         st.caption(f"Highest-count zone highlighted · {densest_zone['crashes']:,} records within 150 m. Open Hotspot review for a breakdown and nearby street photos.")
     roads = road_data.groupby("road").agg(**{"Recorded crashes": ("road", "size"), "Most common type": ("crash_type", lambda x: x.mode().iloc[0] if not x.mode().empty else "")}).sort_values("Recorded crashes", ascending=False).head(25).reset_index().rename(columns={"road": "Road / intersection"})
@@ -283,17 +366,60 @@ with generator_tab:
                 st.caption(f"{len(frame):,} rows · {len(frame.columns):,} columns")
                 points, coordinate_info = coordinate_records(frame)
                 if points is not None and not points.empty:
+                    st.markdown("**Geographic heatmap** · plotted from the latitude and longitude values in your file.")
+                    if coordinate_info["valid"] < len(frame):
+                        st.caption(f"Showing {coordinate_info['valid']:,} rows with valid coordinates; {len(frame) - coordinate_info['valid']:,} rows have missing or invalid coordinates.")
+
+                    map_points = points.copy()
+                    road_fields = upload_column_candidates(frame, "road")
+                    if not road_fields and coordinate_info.get("label"):
+                        road_fields = [coordinate_info["label"]]
+                    road_column = road_fields[0] if road_fields else None
+                    if road_fields:
+                        map_points["road"] = frame.loc[map_points["_source_index"], road_column].fillna("").astype(str).str.strip().to_numpy()
+                    else:
+                        st.caption("This file has no road or location name column. The map can still be explored by crash category.")
+
+                    type_fields = upload_column_candidates(frame, "crash_type")
+                    if type_fields:
+                        type_column = type_fields[0]
+                        map_points["crash_type"] = frame.loc[map_points["_source_index"], type_column].fillna("").astype(str).str.strip().to_numpy()
+                        type_options, _ = uploaded_choices(map_points["crash_type"], limit=300)
+                        chosen_upload_type = st.selectbox(
+                            "Filter by crash category",
+                            ["All categories"] + type_options,
+                            key=f"generated_type_value_{uploaded.name}",
+                        )
+                        if chosen_upload_type != "All categories":
+                            map_points = map_points[map_points["crash_type"] == chosen_upload_type].copy()
+                    else:
+                        chosen_upload_type = "All categories"
+                        st.caption("No clear crash category column was detected; all mapped records are included.")
+
+                    comparison_points = map_points.copy()
+                    chosen_upload_road = "All roads or locations"
+                    if road_column:
+                        road_options, _ = uploaded_choices(map_points["road"], limit=None)
+                        chosen_upload_road = st.selectbox(
+                            "Select or search a road or location",
+                            ["All roads or locations"] + road_options,
+                            help="Open the list and type to search all road or location names in the uploaded file.",
+                            key=f"generated_road_value_{uploaded.name}",
+                        )
+                        if chosen_upload_road != "All roads or locations":
+                            map_points = map_points[map_points["road"] == chosen_upload_road].copy()
+
+                    if road_column:
+                        map_points["label"] = map_points["road"].where(map_points["road"].str.strip().ne(""), map_points["label"])
                     st.session_state["uploaded_hotspot_source"] = {
                         "name": uploaded.name,
                         "frame": frame,
                         "points": points,
                     }
-                    st.markdown("**Geographic heatmap** · plotted from the latitude and longitude values in your file.")
-                    if coordinate_info["valid"] < len(frame):
-                        st.caption(f"Showing {coordinate_info['valid']:,} rows with valid coordinates; {len(frame) - coordinate_info['valid']:,} rows have missing or invalid coordinates.")
-                    heat = pdk.Layer("HeatmapLayer", data=points, get_position="[longitude, latitude]", get_weight=1, radius_pixels=42, intensity=1.15, threshold=0.035)
-                    point_layer = pdk.Layer("ScatterplotLayer", data=points, get_position="[longitude, latitude]", get_radius=30, get_fill_color=[26, 75, 160, 150], pickable=True)
-                    densest_zone = cached_hotspot(points, radius_m=150)
+
+                    heat = pdk.Layer("HeatmapLayer", data=map_points, get_position="[longitude, latitude]", get_weight=1, radius_pixels=42, intensity=1.15, threshold=0.035)
+                    point_layer = pdk.Layer("ScatterplotLayer", data=map_points, get_position="[longitude, latitude]", get_radius=30, get_fill_color=[26, 75, 160, 150], pickable=True)
+                    densest_zone = cached_hotspot(map_points, radius_m=150)
                     layers = [heat, point_layer]
                     if densest_zone:
                         layers.append(pdk.Layer(
@@ -303,9 +429,40 @@ with generator_tab:
                             radius_min_pixels=5, radius_max_pixels=36, stroked=True, filled=False,
                             get_line_color=[18, 128, 111, 240], line_width_min_pixels=3,
                         ))
-                    center = [float(points["longitude"].median()), float(points["latitude"].median())]
+                    if map_points.empty:
+                        st.info("No records match the selected road and category. Clear a filter to show more locations.")
+                        center = [float(points["longitude"].median()), float(points["latitude"].median())]
+                    else:
+                        center = [float(map_points["longitude"].median()), float(map_points["latitude"].median())]
                     deck = pdk.Deck(layers=layers, initial_view_state=pdk.ViewState(latitude=center[1], longitude=center[0], zoom=10), tooltip={"text": "{label}"}, map_style="light")
                     st.pydeck_chart(deck, width="stretch", height=540)
+                    if road_column and not comparison_points.empty:
+                        upload_road_counts = comparison_points.groupby("road").size().sort_values()
+                        description_road = chosen_upload_road if chosen_upload_road != "All roads or locations" else str(upload_road_counts.idxmax())
+                        description_rows = map_points if chosen_upload_road != "All roads or locations" else comparison_points[comparison_points["road"] == description_road]
+                        selected_count = int(description_rows.shape[0])
+                        road_percentile = float(upload_road_counts.rank(pct=True, method="average").get(description_road, 0.5))
+                        if road_percentile <= 1 / 3:
+                            upload_status, upload_style = "Safe", "safe"
+                        elif road_percentile <= 2 / 3:
+                            upload_status, upload_style = "Caution", "caution"
+                        else:
+                            upload_status, upload_style = "Risky", "risky"
+                        upload_patterns = description_rows["crash_type"].mode() if "crash_type" in description_rows else pd.Series(dtype="object")
+                        upload_common = str(upload_patterns.iloc[0]) if not upload_patterns.empty and upload_patterns.iloc[0].strip() else "type not recorded"
+                        upload_road_label = escape(description_road)
+                        upload_common_label = escape(upload_common)
+                        upload_description_label = "Selected road" if chosen_upload_road != "All roads or locations" else "Most recorded road · choose a road above to change"
+                        st.markdown(
+                            f'<div class="road-description-header"><div class="road-description-heading">Road description · {upload_description_label}</div>'
+                            f'<div class="road-safety-badge road-safety-{upload_style}">{upload_status}</div></div>'
+                            f'<div class="road-description-details"><div class="road-safety-title">{upload_road_label}</div>'
+                            f'<div class="road-safety-note">{selected_count:,} mapped incidents · Most common crash type: {upload_common_label}</div>'
+                            f'<div class="road-safety-note">Category compares recorded counts with other locations under the current filters; counts are not adjusted for traffic volume.</div></div>',
+                            unsafe_allow_html=True,
+                        )
+                    elif not map_points.empty:
+                        st.caption("Select a road description when the uploaded file includes a road or location name column.")
                     if densest_zone:
                         st.caption(f"Highest-count zone highlighted · {densest_zone['crashes']:,} records within 150 m. Open Hotspot review for a breakdown and nearby street photos.")
                 else:
