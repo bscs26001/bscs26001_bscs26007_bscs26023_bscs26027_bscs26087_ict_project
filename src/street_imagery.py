@@ -1,6 +1,7 @@
 """Public KartaView photo lookup for nearby street imagery."""
 import logging
 import math
+import time
 from urllib.parse import urlparse
 
 import requests
@@ -130,18 +131,25 @@ def find_nearby_photos(latitude, longitude, radius_m=500, limit=30, timeout=15):
     return sorted(normalized, key=lambda photo: photo["distance_m"])
 
 
-def probe_kartaview_image(photo, timeout=12):
+def probe_kartaview_image(photo, timeout=12, deadline=None, skipped_hosts=None):
     """Return photo metadata with a working image URL, reading only a small prefix."""
     urls = _photo_image_urls(photo)
     if not urls:
         raise ValueError("KartaView returned no supported image URLs.")
 
     errors = []
+    skipped_hosts = skipped_hosts if skipped_hosts is not None else set()
     for url in urls:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        host = (urlparse(url).hostname or "").casefold()
+        if host in skipped_hosts:
+            continue
         try:
             with requests.get(
                 url,
-                timeout=(5, min(int(timeout), 12)),
+                timeout=(min(3, max(0.2, deadline - time.monotonic())) if deadline else 3,
+                         min(4, max(0.2, deadline - time.monotonic())) if deadline else min(int(timeout), 4)),
                 stream=True,
                 headers={
                     "User-Agent": "Mozilla/5.0 (compatible; RoadSafetyMaps/1.0)",
@@ -154,7 +162,7 @@ def probe_kartaview_image(photo, timeout=12):
                 prefix = next((chunk for chunk in response.iter_content(chunk_size=32) if chunk), b"")
                 content_type = response.headers.get("Content-Type", "")
                 image_type = _image_type_from_prefix(prefix, content_type)
-                if not image_type:
+                if not prefix or not image_type:
                     error = ValueError("response did not contain a recognizable image")
                     _log_image_failure(url, error, response.status_code)
                     errors.append(str(error))
@@ -171,27 +179,36 @@ def probe_kartaview_image(photo, timeout=12):
         except requests.RequestException as exc:
             _log_image_failure(url, exc)
             errors.append(str(exc))
+            if isinstance(exc, requests.ConnectTimeout):
+                skipped_hosts.add(host)
 
     raise ValueError("KartaView could not open this photo. " + (errors[-1] if errors else ""))
 
 
-def find_openable_kartaview_photos(latitude, longitude, radius_m=500, limit=6, candidate_limit=18):
+def find_openable_kartaview_photos(latitude, longitude, radius_m=500, limit=6, candidate_limit=100, timeout=20):
     """Return up to six nearby photos whose image response can actually be opened."""
     limit = max(1, min(6, int(limit)))
-    candidate_limit = max(limit, min(30, int(candidate_limit)))
-    candidates = find_nearby_photos(latitude, longitude, radius_m=radius_m, limit=30)
+    candidate_limit = max(limit, min(100, int(candidate_limit)))
+    deadline = time.monotonic() + max(1, min(20, float(timeout)))
+    candidates = find_nearby_photos(
+        latitude, longitude, radius_m=radius_m, limit=100,
+        timeout=max(1, min(6, deadline - time.monotonic())),
+    )
     usable = []
+    skipped_hosts = set()
+    attempted = 0
     for photo in candidates[:candidate_limit]:
+        if time.monotonic() >= deadline:
+            break
+        attempted += 1
         try:
-            current = probe_kartaview_image(photo)
+            current = probe_kartaview_image(photo, deadline=deadline, skipped_hosts=skipped_hosts)
         except Exception:
-            try:
-                current = probe_kartaview_image(refresh_kartaview_photo(photo))
-            except Exception:
-                continue
+            continue
         usable.append(current)
         if len(usable) >= limit:
             break
+    LOGGER.info("KartaView search checked %d photos and found %d openable", attempted, len(usable))
     return usable
 
 

@@ -22,6 +22,12 @@ from src.image_review import image_review_html
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 TORONTO_FILE = DATA / "Motor Vehicle Collisions with KSI Data - 4326.csv"
+
+
+class NoOpenablePhotosError(Exception):
+    """An empty photo search should not be retained in Streamlit's data cache."""
+
+
 TORONTO_VIEW_BOUNDS = [[-80.1, 43.45], [-78.65, 44.0]]
 TORONTO_BASE_ZOOM = 10.3
 
@@ -186,7 +192,10 @@ def load_toronto(path, modified):
 
 @st.cache_data(ttl=900, max_entries=10, show_spinner="Checking nearby KartaView photos…")
 def cached_kartaview_photos(latitude, longitude, radius_m):
-    return find_openable_kartaview_photos(latitude, longitude, radius_m=radius_m, limit=6)
+    photos = find_openable_kartaview_photos(latitude, longitude, radius_m=radius_m, limit=6)
+    if not photos:
+        raise NoOpenablePhotosError("No nearby KartaView photos could be opened.")
+    return photos
 
 
 @st.cache_data(ttl=900, max_entries=10, show_spinner="Loading the selected KartaView photo…")
@@ -670,6 +679,8 @@ elif selected_view == "Hotspot review":
             if search_done:
                 try:
                     photos = cached_kartaview_photos(hotspot["latitude"], hotspot["longitude"], 500)
+                except NoOpenablePhotosError:
+                    photos = []
                 except Exception:
                     st.info("Nearby street photos are temporarily unavailable. The crash-data review remains above.")
             if photos:
@@ -741,6 +752,35 @@ elif selected_view == "Hotspot review":
                 st.info("No nearby KartaView photos could be opened for this hotspot. The crash-record review remains available above.")
             else:
                 st.caption("Choose Find nearby photos to search for available street imagery.")
+
+            uploaded_photo = st.file_uploader(
+                "Upload a photo of this spot",
+                type=["jpg", "jpeg", "png", "webp"],
+                key=f"hotspot_uploaded_photo_{photo_search_key}",
+            )
+            if uploaded_photo is not None:
+                uploaded_bytes = uploaded_photo.getvalue()
+                uploaded_type = uploaded_photo.type or "image/jpeg"
+                st.image(uploaded_bytes, caption="Your photo")
+                st.caption("Your photo is used only for this review, is not saved, and is not sent to an AI service. The scan runs in your browser.")
+                st.caption("The first scan downloads about 250 MB of model files to your browser.")
+                if st.button("Run street-safety scan", key=f"scan_uploaded_{photo_search_key}"):
+                    leading_pattern = next(iter(category_counts.items()), None)
+                    local_context = {
+                        "road": next(iter(road_counts), f"Near {hotspot['latitude']:.5f}, {hotspot['longitude']:.5f}"),
+                        "focus": focus_from_patterns(category_counts.keys()),
+                        "snapshot": f"RECORD SNAPSHOT: {len(analysis_rows):,} past incidents in this hotspot.",
+                        "patterns": list(category_counts)[:4],
+                        "patternEvidence": (
+                            f"Yes, {leading_pattern[0]} appears in {leading_pattern[1]:,} records"
+                            if leading_pattern else ""
+                        ),
+                        "imageUrls": [],
+                    }
+                    st.iframe(
+                        image_review_html(local_context, uploaded_bytes, uploaded_type),
+                        height=1450, width="stretch", alt="Street-safety scan based on your uploaded photo",
+                    )
 with st.expander("Sources and notes"):
     st.markdown("""
 Toronto data comes from the [City of Toronto Open Data Portal](https://open.toronto.ca/dataset/motor-vehicle-collisions-involving-killed-or-seriously-injured-persons/).

@@ -37,6 +37,28 @@ class FakeResponse:
 
 
 class StreetImageryTests(unittest.TestCase):
+    def test_connect_timeout_skips_host_and_finds_later_photo(self):
+        candidates = [
+            {"id": "slow", "image_urls": ["https://storage13.openstreetcam.org/slow.jpg"]},
+            {"id": "working", "image_urls": ["https://cdn.kartaview.org/working.jpg"]},
+        ]
+        working = FakeResponse(
+            body=b"\xff\xd8\xff" + b"fake-jpeg-data",
+            headers={"Content-Type": "image/jpeg"},
+        )
+
+        with patch("src.street_imagery.find_nearby_photos", return_value=candidates):
+            with patch(
+                "src.street_imagery.requests.get",
+                side_effect=[requests.ConnectTimeout("connect timeout"), working],
+            ) as get:
+                with self.assertLogs("src.street_imagery", level="WARNING") as logs:
+                    photos = find_openable_kartaview_photos(43.65, -79.38)
+
+        self.assertEqual([photo["id"] for photo in photos], ["working"])
+        self.assertEqual(get.call_count, 2)
+        self.assertIn("storage13.openstreetcam.org/slow.jpg", logs.output[0])
+
     def test_lists_openable_photo_after_first_url_fails(self):
         metadata = FakeResponse(payload={"result": {"data": [{
             "id": "photo-1",
