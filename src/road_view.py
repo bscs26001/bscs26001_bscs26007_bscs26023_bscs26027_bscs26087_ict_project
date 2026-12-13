@@ -129,3 +129,18 @@ def prepare_geolocated_crashes(frame, dataset_name="Uploaded dataset"):
         "crashes": len(out),
         "duplicate_rows": removed,
     }
+
+
+def record_band(count, all_counts, low_q=0.5, high_q=0.9):
+    """Classify a road by its recorded count relative to the comparison set."""
+    counts = pd.to_numeric(pd.Series(all_counts), errors="coerce").dropna()
+    if counts.empty:
+        return "Moderate", "caution"
+
+    low_cut = counts.quantile(low_q, interpolation="lower")
+    high_cut = max(counts.quantile(high_q, interpolation="lower"), low_cut + 1)
+    if count <= low_cut:
+        return "Fewer records", "safe"
+    if count > high_cut:
+        return "Most records", "risky"
+    return "Moderate", "caution"

@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import pydeck as pdk
 import streamlit as st
 
-from src.road_view import prepare_geolocated_crashes, read_crash_file
+from src.road_view import prepare_geolocated_crashes, read_crash_file, record_band
 from src.map_generator import (
     categorical_columns, coordinate_records, looks_like_data_dictionary,
     numeric_columns,
@@ -323,13 +323,8 @@ if selected_view == "Street heatmap":
             description_road = chosen_road if chosen_road != "All roads and intersections" else str(road_counts.idxmax())
             description_rows = road_data if chosen_road != "All roads and intersections" else comparison_data[comparison_data["road"] == description_road]
             selected_count = int(description_rows.shape[0])
-            percentile = float(road_counts.rank(pct=True, method="average").get(description_road, 0.5))
-            if percentile <= 1 / 3:
-                status, style = "Fewer records", "safe"
-            elif percentile <= 2 / 3:
-                status, style = "Moderate", "caution"
-            else:
-                status, style = "Most records", "risky"
+            road_record_count = int(road_counts.get(description_road, 0))
+            status, style = record_band(road_record_count, road_counts)
             most_common = description_rows["crash_type"].mode()
             common_text = str(most_common.iloc[0]) if not most_common.empty else "type not recorded"
             road_label = escape(description_road)
@@ -448,13 +443,8 @@ elif selected_view == "Generate a map":
                         description_road = chosen_upload_road if chosen_upload_road != "All roads or locations" else str(upload_road_counts.idxmax())
                         description_rows = map_points if chosen_upload_road != "All roads or locations" else comparison_points[comparison_points["road"] == description_road]
                         selected_count = int(description_rows.shape[0])
-                        road_percentile = float(upload_road_counts.rank(pct=True, method="average").get(description_road, 0.5))
-                        if road_percentile <= 1 / 3:
-                            upload_status, upload_style = "Fewer records", "safe"
-                        elif road_percentile <= 2 / 3:
-                            upload_status, upload_style = "Moderate", "caution"
-                        else:
-                            upload_status, upload_style = "Most records", "risky"
+                        upload_road_record_count = int(upload_road_counts.get(description_road, 0))
+                        upload_status, upload_style = record_band(upload_road_record_count, upload_road_counts)
                         upload_patterns = description_rows["crash_type"].mode() if "crash_type" in description_rows else pd.Series(dtype="object")
                         upload_common = str(upload_patterns.iloc[0]) if not upload_patterns.empty and upload_patterns.iloc[0].strip() else "type not recorded"
                         upload_road_label = escape(description_road)
