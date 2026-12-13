@@ -38,3 +38,7 @@ Toronto KSI records: [City of Toronto Open Data Portal](https://open.toronto.ca/
 ## Mobile use
 
 This is a responsive web app. Host it online, then open its HTTPS address in a phone browser. It is not an Android APK or iOS App Store application. The hotspot calculations have no per-review AI charge; hosting and data transfer still depend on the hosting provider and its plan.
+
+## Android app
+
+An Android Studio project is in `android/`. Open that folder in Android Studio, allow Gradle sync, then run the `app` configuration on an Android device or emulator (Android 7.0 or later). To create an installable package, choose **Build → Build APK(s)**. The app includes its Toronto KSI dataset and keeps imported crash files and hotspot calculations on the device. It provides the street heatmap, hotspot review, CSV/XLSX map generator, nearby KartaView photos, and an on-device photo scan. Internet access is used for map tiles, the KartaView API and imagery, and the browser vision models; the first detailed scene-caption review downloads model weights to the device/browser cache.

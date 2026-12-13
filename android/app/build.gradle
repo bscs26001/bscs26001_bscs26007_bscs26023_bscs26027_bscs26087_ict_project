@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'org.crashtrack.roadsafety'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.crashtrack.roadsafety'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+}

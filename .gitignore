@@ -12,3 +12,6 @@ data/rawalpindi_rta.xlsx
 data/rawalpindi_rta.csv
 .streamlit/secrets.toml
 .ipynb_checkpoints/
+.gradle/
+local.properties
+android/**/build/
