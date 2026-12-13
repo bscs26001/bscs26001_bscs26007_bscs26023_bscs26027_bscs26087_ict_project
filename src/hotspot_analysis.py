@@ -38,10 +38,23 @@ def strongest_hotspot(records, radius_m=150):
 
     radians = np.radians(cells[["latitude", "longitude"]].to_numpy())
     tree = BallTree(radians, metric="haversine")
-    neighbors = tree.query_radius(radians, r=float(radius_m) / EARTH_RADIUS_M)
     weights = cells["records"].to_numpy()
-    counts = np.fromiter((weights[indexes].sum() for indexes in neighbors), dtype=np.int64, count=len(neighbors))
-    best_cell = int(np.argmax(counts))
+    best_cell = 0
+    best_count = -1
+    query_radius = float(radius_m) / EARTH_RADIUS_M
+    for start in range(0, len(radians), 2_000):
+        stop = min(start + 2_000, len(radians))
+        neighbors = tree.query_radius(radians[start:stop], r=query_radius)
+        counts = np.fromiter(
+            (weights[indexes].sum() for indexes in neighbors),
+            dtype=np.int64,
+            count=len(neighbors),
+        )
+        local_best = int(np.argmax(counts))
+        local_count = int(counts[local_best])
+        if local_count > best_count:
+            best_cell = start + local_best
+            best_count = local_count
     center_latitude = float(cells.iloc[best_cell]["latitude"])
     center_longitude = float(cells.iloc[best_cell]["longitude"])
 
