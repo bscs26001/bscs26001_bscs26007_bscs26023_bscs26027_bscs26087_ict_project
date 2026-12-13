@@ -316,11 +316,11 @@ if selected_view == "Street heatmap":
             selected_count = int(description_rows.shape[0])
             percentile = float(road_counts.rank(pct=True, method="average").get(description_road, 0.5))
             if percentile <= 1 / 3:
-                status, style = "Safe", "safe"
+                status, style = "Fewer records", "safe"
             elif percentile <= 2 / 3:
-                status, style = "Caution", "caution"
+                status, style = "Moderate", "caution"
             else:
-                status, style = "Risky", "risky"
+                status, style = "Most records", "risky"
             most_common = description_rows["crash_type"].mode()
             common_text = str(most_common.iloc[0]) if not most_common.empty else "type not recorded"
             road_label = escape(description_road)
@@ -331,7 +331,7 @@ if selected_view == "Street heatmap":
                 f'<div class="road-safety-badge road-safety-{style}">{status}</div></div>'
                 f'<div class="road-description-details"><div class="road-safety-title">{road_label}</div>'
                 f'<div class="road-safety-note">{selected_count:,} recorded incidents · Most common crash type: {common_label}</div>'
-                f'<div class="road-safety-note">Category compares recorded counts with other roads under the current filters; counts are not adjusted for traffic volume.</div></div>',
+                f'<div class="road-safety-note">Relative ranking by recorded counts among roads under the current filters; it is not a safety rating and does not account for traffic volume.</div></div>',
                 unsafe_allow_html=True,
             )
         if densest_zone:
@@ -441,11 +441,11 @@ elif selected_view == "Generate a map":
                         selected_count = int(description_rows.shape[0])
                         road_percentile = float(upload_road_counts.rank(pct=True, method="average").get(description_road, 0.5))
                         if road_percentile <= 1 / 3:
-                            upload_status, upload_style = "Safe", "safe"
+                            upload_status, upload_style = "Fewer records", "safe"
                         elif road_percentile <= 2 / 3:
-                            upload_status, upload_style = "Caution", "caution"
+                            upload_status, upload_style = "Moderate", "caution"
                         else:
-                            upload_status, upload_style = "Risky", "risky"
+                            upload_status, upload_style = "Most records", "risky"
                         upload_patterns = description_rows["crash_type"].mode() if "crash_type" in description_rows else pd.Series(dtype="object")
                         upload_common = str(upload_patterns.iloc[0]) if not upload_patterns.empty and upload_patterns.iloc[0].strip() else "type not recorded"
                         upload_road_label = escape(description_road)
@@ -456,7 +456,7 @@ elif selected_view == "Generate a map":
                             f'<div class="road-safety-badge road-safety-{upload_style}">{upload_status}</div></div>'
                             f'<div class="road-description-details"><div class="road-safety-title">{upload_road_label}</div>'
                             f'<div class="road-safety-note">{selected_count:,} mapped incidents · Most common crash type: {upload_common_label}</div>'
-                            f'<div class="road-safety-note">Category compares recorded counts with other locations under the current filters; counts are not adjusted for traffic volume.</div></div>',
+                            f'<div class="road-safety-note">Relative ranking by recorded counts among locations under the current filters; it is not a safety rating and does not account for traffic volume.</div></div>',
                             unsafe_allow_html=True,
                         )
                     elif not map_points.empty:
