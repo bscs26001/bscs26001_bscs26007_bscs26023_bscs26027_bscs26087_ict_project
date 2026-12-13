@@ -175,6 +175,13 @@ def cached_hotspot(records, radius_m):
     return strongest_hotspot(records, radius_m=radius_m)
 
 
+@st.cache_data(show_spinner="Loading street-level crash records…")
+def load_toronto(path, modified):
+    with open(path, "rb") as source:
+        frame = read_crash_file(source, path)
+    return prepare_geolocated_crashes(frame, "Toronto, Canada")
+
+
 @st.cache_data(ttl=900, show_spinner="Checking nearby KartaView photos…")
 def cached_kartaview_photos(latitude, longitude, radius_m):
     candidates = find_nearby_photos(latitude, longitude, radius_m=radius_m, limit=30)
@@ -255,100 +262,95 @@ div.stButton > button[kind="primary"]:hover {transform:translateY(-1px); box-sha
 </div>
 """, unsafe_allow_html=True)
 
-toronto_tab, hotspot_tab, generator_tab = st.tabs(["Street heatmap", "Hotspot review", "Generate a map"])
+selected_view = st.segmented_control("Map view", ["Street heatmap", "Hotspot review", "Generate a map"], default="Street heatmap", key="app_view")
 
-with toronto_tab:
+if selected_view == "Street heatmap":
     st.subheader("Toronto, Canada — street and intersection crash history")
     st.caption("The included records contain road names and coordinates. Search for a road, choose a crash type, or narrow the year range.")
     if not TORONTO_FILE.exists():
         st.error("The included Toronto map file is missing from the project's data folder.")
-        st.stop()
-    @st.cache_data(show_spinner="Loading street-level crash records…")
-    def load_toronto(path, modified):
-        with open(path, "rb") as source:
-            frame = read_crash_file(source, path)
-        return prepare_geolocated_crashes(frame, "Toronto, Canada")
-    road_data, data_counts = load_toronto(str(TORONTO_FILE), TORONTO_FILE.stat().st_mtime)
-    min_date, max_date = road_data["date"].min(), road_data["date"].max()
-    st.caption(f"{data_counts['crashes']:,} mapped crash events • {min_date:%Y}–{max_date:%Y} • repeated collision IDs counted once")
-    if pd.notna(min_date) and pd.notna(max_date) and min_date.year < max_date.year:
-        years = st.slider("Years to show", int(min_date.year), int(max_date.year), (int(min_date.year), int(max_date.year)), key="toronto_years")
-        road_data = road_data[road_data["date"].isna() | road_data["date"].dt.year.between(*years)]
-    type_choices = ["All crash types"] + sorted(value for value in road_data["crash_type"].dropna().unique().tolist() if str(value).strip())
-    chosen_type = st.selectbox("Crash type", type_choices, key="toronto_type")
-    if chosen_type != "All crash types":
-        road_data = road_data[road_data["crash_type"] == chosen_type]
-    comparison_data = road_data.copy()
-    road_choices = ["All roads and intersections"] + sorted(road_data["road"].dropna().unique().tolist())
-    chosen_road = st.selectbox("Find a road or intersection", road_choices, key="toronto_road")
-    if chosen_road != "All roads and intersections":
-        road_data = road_data[road_data["road"] == chosen_road]
-    st.session_state["toronto_hotspot_records"] = road_data
-    points = st.checkbox("Show crash locations on the heatmap", value=True)
-    if road_data.empty:
-        st.info("No records match these choices. Widen the year range or choose another road or crash type.")
-    heat = pdk.Layer("HeatmapLayer", data=road_data, get_position="[longitude, latitude]", get_weight=1, radius_pixels=42, intensity=1.15, threshold=0.035)
-    layers = [heat]
-    densest_zone = cached_hotspot(road_data, radius_m=150)
-    if points:
-        layers.append(pdk.Layer("ScatterplotLayer", data=road_data, get_position="[longitude, latitude]", get_radius=32, get_fill_color=[26, 75, 160, 150], pickable=True))
-    if densest_zone:
-        layers.append(pdk.Layer(
-            "ScatterplotLayer",
-            data=[{"longitude": densest_zone["longitude"], "latitude": densest_zone["latitude"]}],
-            get_position="[longitude, latitude]", get_radius=150, radius_units="meters",
-            radius_min_pixels=5, radius_max_pixels=36, stroked=True, filled=False,
-            get_line_color=[18, 128, 111, 240], line_width_min_pixels=3,
-        ))
-    if chosen_road != "All roads and intersections":
-        center = [float(road_data["longitude"].median()), float(road_data["latitude"].median())]
-        zoom = 13
     else:
-        center = [-79.38, 43.72]
-        zoom = TORONTO_BASE_ZOOM
-    deck = pdk.Deck(
-        layers=layers,
-        views=[bounded_map_view(TORONTO_VIEW_BOUNDS)],
-        initial_view_state=pdk.ViewState(
-            latitude=center[1], longitude=center[0], zoom=zoom,
-            min_zoom=TORONTO_BASE_ZOOM, max_zoom=17,
-        ),
-        tooltip={"text": "{road}\nCrash type: {crash_type}"}, map_style="light",
-    )
-    st.pydeck_chart(deck, width="stretch", height=560)
-    if not comparison_data.empty:
-        road_counts = comparison_data.groupby("road").size().sort_values()
-        description_road = chosen_road if chosen_road != "All roads and intersections" else str(road_counts.idxmax())
-        description_rows = road_data if chosen_road != "All roads and intersections" else comparison_data[comparison_data["road"] == description_road]
-        selected_count = int(description_rows.shape[0])
-        percentile = float(road_counts.rank(pct=True, method="average").get(description_road, 0.5))
-        if percentile <= 1 / 3:
-            status, style = "Safe", "safe"
-        elif percentile <= 2 / 3:
-            status, style = "Caution", "caution"
+        road_data, data_counts = load_toronto(str(TORONTO_FILE), TORONTO_FILE.stat().st_mtime)
+        min_date, max_date = road_data["date"].min(), road_data["date"].max()
+        st.caption(f"{data_counts['crashes']:,} mapped crash events • {min_date:%Y}–{max_date:%Y} • repeated collision IDs counted once")
+        if pd.notna(min_date) and pd.notna(max_date) and min_date.year < max_date.year:
+            years = st.slider("Years to show", int(min_date.year), int(max_date.year), (int(min_date.year), int(max_date.year)), key="toronto_years")
+            road_data = road_data[road_data["date"].isna() | road_data["date"].dt.year.between(*years)]
+        type_choices = ["All crash types"] + sorted(value for value in road_data["crash_type"].dropna().unique().tolist() if str(value).strip())
+        chosen_type = st.selectbox("Crash type", type_choices, key="toronto_type")
+        if chosen_type != "All crash types":
+            road_data = road_data[road_data["crash_type"] == chosen_type]
+        comparison_data = road_data.copy()
+        road_choices = ["All roads and intersections"] + sorted(road_data["road"].dropna().unique().tolist())
+        chosen_road = st.selectbox("Find a road or intersection", road_choices, key="toronto_road")
+        if chosen_road != "All roads and intersections":
+            road_data = road_data[road_data["road"] == chosen_road]
+        st.session_state["toronto_hotspot_records"] = road_data
+        points = st.checkbox("Show crash locations on the heatmap", value=True)
+        if road_data.empty:
+            st.info("No records match these choices. Widen the year range or choose another road or crash type.")
+        heat = pdk.Layer("HeatmapLayer", data=road_data, get_position="[longitude, latitude]", get_weight=1, radius_pixels=42, intensity=1.15, threshold=0.035)
+        layers = [heat]
+        densest_zone = cached_hotspot(road_data, radius_m=150)
+        if points:
+            layers.append(pdk.Layer("ScatterplotLayer", data=road_data, get_position="[longitude, latitude]", get_radius=32, get_fill_color=[26, 75, 160, 150], pickable=True))
+        if densest_zone:
+            layers.append(pdk.Layer(
+                "ScatterplotLayer",
+                data=[{"longitude": densest_zone["longitude"], "latitude": densest_zone["latitude"]}],
+                get_position="[longitude, latitude]", get_radius=150, radius_units="meters",
+                radius_min_pixels=5, radius_max_pixels=36, stroked=True, filled=False,
+                get_line_color=[18, 128, 111, 240], line_width_min_pixels=3,
+            ))
+        if chosen_road != "All roads and intersections":
+            center = [float(road_data["longitude"].median()), float(road_data["latitude"].median())]
+            zoom = 13
         else:
-            status, style = "Risky", "risky"
-        most_common = description_rows["crash_type"].mode()
-        common_text = str(most_common.iloc[0]) if not most_common.empty else "type not recorded"
-        road_label = escape(description_road)
-        common_label = escape(common_text)
-        description_label = "Selected road" if chosen_road != "All roads and intersections" else "Most recorded road · choose a road above to change"
-        st.markdown(
-            f'<div class="road-description-header"><div class="road-description-heading">Road description · {description_label}</div>'
-            f'<div class="road-safety-badge road-safety-{style}">{status}</div></div>'
-            f'<div class="road-description-details"><div class="road-safety-title">{road_label}</div>'
-            f'<div class="road-safety-note">{selected_count:,} recorded incidents · Most common crash type: {common_label}</div>'
-            f'<div class="road-safety-note">Category compares recorded counts with other roads under the current filters; counts are not adjusted for traffic volume.</div></div>',
-            unsafe_allow_html=True,
+            center = [-79.38, 43.72]
+            zoom = TORONTO_BASE_ZOOM
+        deck = pdk.Deck(
+            layers=layers,
+            views=[bounded_map_view(TORONTO_VIEW_BOUNDS)],
+            initial_view_state=pdk.ViewState(
+                latitude=center[1], longitude=center[0], zoom=zoom,
+                min_zoom=TORONTO_BASE_ZOOM, max_zoom=17,
+            ),
+            tooltip={"text": "{road}\nCrash type: {crash_type}"}, map_style="light",
         )
-    if densest_zone:
-        st.caption(f"Highest-count zone highlighted · {densest_zone['crashes']:,} records within 150 m. Open Hotspot review for a breakdown and nearby street photos.")
-    roads = road_data.groupby("road").agg(**{"Recorded crashes": ("road", "size"), "Most common type": ("crash_type", lambda x: x.mode().iloc[0] if not x.mode().empty else "")}).sort_values("Recorded crashes", ascending=False).head(25).reset_index().rename(columns={"road": "Road / intersection"})
-    st.subheader("Roads with the most records")
-    st.dataframe(roads, width="stretch", hide_index=True)
-    st.caption("These historical counts are not adjusted for traffic volume, so they are not a crash chance per journey.")
+        st.pydeck_chart(deck, width="stretch", height=560)
+        if not comparison_data.empty:
+            road_counts = comparison_data.groupby("road").size().sort_values()
+            description_road = chosen_road if chosen_road != "All roads and intersections" else str(road_counts.idxmax())
+            description_rows = road_data if chosen_road != "All roads and intersections" else comparison_data[comparison_data["road"] == description_road]
+            selected_count = int(description_rows.shape[0])
+            percentile = float(road_counts.rank(pct=True, method="average").get(description_road, 0.5))
+            if percentile <= 1 / 3:
+                status, style = "Safe", "safe"
+            elif percentile <= 2 / 3:
+                status, style = "Caution", "caution"
+            else:
+                status, style = "Risky", "risky"
+            most_common = description_rows["crash_type"].mode()
+            common_text = str(most_common.iloc[0]) if not most_common.empty else "type not recorded"
+            road_label = escape(description_road)
+            common_label = escape(common_text)
+            description_label = "Selected road" if chosen_road != "All roads and intersections" else "Most recorded road · choose a road above to change"
+            st.markdown(
+                f'<div class="road-description-header"><div class="road-description-heading">Road description · {description_label}</div>'
+                f'<div class="road-safety-badge road-safety-{style}">{status}</div></div>'
+                f'<div class="road-description-details"><div class="road-safety-title">{road_label}</div>'
+                f'<div class="road-safety-note">{selected_count:,} recorded incidents · Most common crash type: {common_label}</div>'
+                f'<div class="road-safety-note">Category compares recorded counts with other roads under the current filters; counts are not adjusted for traffic volume.</div></div>',
+                unsafe_allow_html=True,
+            )
+        if densest_zone:
+            st.caption(f"Highest-count zone highlighted · {densest_zone['crashes']:,} records within 150 m. Open Hotspot review for a breakdown and nearby street photos.")
+        roads = road_data.groupby("road").agg(**{"Recorded crashes": ("road", "size"), "Most common type": ("crash_type", lambda x: x.mode().iloc[0] if not x.mode().empty else "")}).sort_values("Recorded crashes", ascending=False).head(25).reset_index().rename(columns={"road": "Road / intersection"})
+        st.subheader("Roads with the most records")
+        st.dataframe(roads, width="stretch", hide_index=True)
+        st.caption("These historical counts are not adjusted for traffic volume, so they are not a crash chance per journey.")
 
-with generator_tab:
+elif selected_view == "Generate a map":
     st.subheader("Create a map or data view")
     st.write("Add a CSV or Excel file. Coordinates and street names are optional. The generator creates a geographic heatmap when coordinates are available and otherwise summarizes the columns you provide.")
     uploaded = st.file_uploader("Choose a data file", type=["csv", "xlsx"], key="generated_map_upload")
@@ -522,11 +524,14 @@ with generator_tab:
         except Exception as exc:
             st.error(f"This file could not be loaded or visualized: {exc}")
 
-with hotspot_tab:
+elif selected_view == "Hotspot review":
     st.subheader("Investigate the highest-count zone")
     st.write("The app finds the circle with the most recorded crash points within your chosen distance. It describes patterns in those records; the count alone cannot prove why crashes happened or measure per-trip risk.")
 
-    source_options = {"Toronto crash map": st.session_state.get("toronto_hotspot_records")}
+    toronto_hotspot_records = st.session_state.get("toronto_hotspot_records")
+    if toronto_hotspot_records is None and TORONTO_FILE.exists():
+        toronto_hotspot_records, _ = load_toronto(str(TORONTO_FILE), TORONTO_FILE.stat().st_mtime)
+    source_options = {"Toronto crash map": toronto_hotspot_records}
     uploaded_source = st.session_state.get("uploaded_hotspot_source")
     if uploaded_source:
         source_options[f"Uploaded file · {uploaded_source['name']}"] = uploaded_source
