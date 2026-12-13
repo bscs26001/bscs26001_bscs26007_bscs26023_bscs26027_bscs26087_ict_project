@@ -14,7 +14,9 @@ from src.map_generator import (
     numeric_columns,
 )
 from src.hotspot_analysis import strongest_hotspot
-from src.street_imagery import download_kartaview_image, find_nearby_photos, refresh_kartaview_photo
+from src.street_imagery import (
+    download_kartaview_image, find_openable_kartaview_photos, refresh_kartaview_photo,
+)
 from src.image_review import image_review_html
 
 ROOT = Path(__file__).resolve().parent
@@ -184,7 +186,7 @@ def load_toronto(path, modified):
 
 @st.cache_data(ttl=900, max_entries=10, show_spinner="Checking nearby KartaView photos…")
 def cached_kartaview_photos(latitude, longitude, radius_m):
-    return find_nearby_photos(latitude, longitude, radius_m=radius_m, limit=30)[:6]
+    return find_openable_kartaview_photos(latitude, longitude, radius_m=radius_m, limit=6)
 
 
 @st.cache_data(ttl=900, max_entries=10, show_spinner="Loading the selected KartaView photo…")
@@ -192,9 +194,7 @@ def cached_kartaview_image(photo):
     current = dict(photo)
     try:
         image_bytes, image_type = download_kartaview_image(current)
-    except Exception as exc:
-        if "404 Client Error" in str(exc) or "500 Server Error" in str(exc):
-            raise
+    except Exception:
         current = refresh_kartaview_photo(current)
         image_bytes, image_type = download_kartaview_image(current)
     return current, image_bytes, image_type
