@@ -359,6 +359,11 @@ elif selected_view == "Generate a map":
                 st.caption(f"{len(frame):,} rows · {len(frame.columns):,} columns")
                 points, coordinate_info = coordinate_records(frame)
                 if points is not None and not points.empty:
+                    if len(points) > 50_000:
+                        st.warning(
+                            f"{len(points):,} rows have valid coordinates. To keep the map responsive, a reproducible sample of 50,000 points is shown."
+                        )
+                        points = points.sample(n=50_000, random_state=26001).sort_index()
                     st.markdown("**Geographic heatmap** · plotted from the latitude and longitude values in your file.")
                     if coordinate_info["valid"] < len(frame):
                         st.caption(f"Showing {coordinate_info['valid']:,} rows with valid coordinates; {len(frame) - coordinate_info['valid']:,} rows have missing or invalid coordinates.")
