@@ -7,13 +7,13 @@ The app has three views: a Toronto street heatmap, a data-based hotspot review w
 In PowerShell, open this folder and run:
 
 ```powershell
-py -3.15 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
-Use `py --list` if you need to see which Python versions are installed. Python 3.12 can be used instead by changing the first command to `py -3.12 -m venv .venv`.
+Use Python 3.12 for local runs and select Python 3.12 in the Streamlit Community Cloud app settings.
 
 ## Street heatmap
 
