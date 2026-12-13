@@ -170,7 +170,7 @@ def bounded_map_view(bounds):
 st.set_page_config(page_title="Road safety maps", page_icon="🛣️", layout="wide")
 
 
-@st.cache_data(show_spinner="Finding the busiest crash zone…")
+@st.cache_data(max_entries=20, show_spinner="Finding the busiest crash zone…")
 def cached_hotspot(records, radius_m):
     return strongest_hotspot(records, radius_m=radius_m)
 
@@ -182,31 +182,22 @@ def load_toronto(path, modified):
     return prepare_geolocated_crashes(frame, "Toronto, Canada")
 
 
-@st.cache_data(ttl=900, show_spinner="Checking nearby KartaView photos…")
+@st.cache_data(ttl=900, max_entries=10, show_spinner="Checking nearby KartaView photos…")
 def cached_kartaview_photos(latitude, longitude, radius_m):
-    candidates = find_nearby_photos(latitude, longitude, radius_m=radius_m, limit=30)
-    usable = []
-    for photo in candidates[:18]:
-        current = photo
-        try:
-            image_bytes, image_type = download_kartaview_image(current)
-        except Exception as exc:
-            # An explicit dead-source response will not be fixed by refetching
-            # the same metadata; refresh only transient or stale-link failures.
-            if "404 Client Error" in str(exc) or "500 Server Error" in str(exc):
-                continue
-            try:
-                current = refresh_kartaview_photo(photo)
-                image_bytes, image_type = download_kartaview_image(current)
-            except Exception:
-                continue
-        current = dict(current)
-        current["preview_bytes"] = image_bytes
-        current["preview_type"] = image_type
-        usable.append(current)
-        if len(usable) >= 6:
-            break
-    return usable
+    return find_nearby_photos(latitude, longitude, radius_m=radius_m, limit=30)[:6]
+
+
+@st.cache_data(ttl=900, max_entries=10, show_spinner="Loading the selected KartaView photo…")
+def cached_kartaview_image(photo):
+    current = dict(photo)
+    try:
+        image_bytes, image_type = download_kartaview_image(current)
+    except Exception as exc:
+        if "404 Client Error" in str(exc) or "500 Server Error" in str(exc):
+            raise
+        current = refresh_kartaview_photo(current)
+        image_bytes, image_type = download_kartaview_image(current)
+    return current, image_bytes, image_type
 
 
 st.markdown("""
@@ -687,6 +678,12 @@ elif selected_view == "Hotspot review":
                     key=f"hotspot_photo_{hotspot['latitude']:.3f}_{hotspot['longitude']:.3f}",
                 )
                 photo = photos[photo_index]
+                image_bytes = None
+                image_type = None
+                try:
+                    photo, image_bytes, image_type = cached_kartaview_image(photo)
+                except Exception:
+                    st.info("This photo could not be opened. The crash-data review remains available above.")
                 time_record = dominant_time_window(analysis_rows)
                 weather_record = dominant_record_value(analysis_rows, (
                     "weathercondition", "weather", "atmosphericcondition", "roadweather",
@@ -718,22 +715,21 @@ elif selected_view == "Hotspot review":
                     "captured": photo.get("captured", ""),
                     "imageUrls": photo["image_urls"],
                 }
-                image_bytes = photo["preview_bytes"]
-                image_type = photo["preview_type"]
                 context["captured"] = photo.get("captured", context["captured"])
                 context["imageUrls"] = photo["image_urls"]
 
-                with st.container(border=True):
-                    st.markdown("**Photo preview**")
-                    st.image(image_bytes, caption=f"KartaView photo · {photo['distance_m']} m away")
-                with st.container(border=True):
-                    st.markdown("**Street-safety scan**")
-                    st.caption("The first scan downloads about 250 MB of model files to your browser.")
-                    if st.button("Run street-safety scan", key=f"scan_photo_{photo.get('id', photo_index)}"):
-                        st.iframe(
-                            image_review_html(context, image_bytes, image_type),
-                            height=1450, width="stretch", alt="Hotspot street-safety scan based on a KartaView photo",
-                        )
+                if image_bytes:
+                    with st.container(border=True):
+                        st.markdown("**Photo preview**")
+                        st.image(image_bytes, caption=f"KartaView photo · {photo['distance_m']} m away")
+                    with st.container(border=True):
+                        st.markdown("**Street-safety scan**")
+                        st.caption("The first scan downloads about 250 MB of model files to your browser.")
+                        if st.button("Run street-safety scan", key=f"scan_photo_{photo.get('id', photo_index)}"):
+                            st.iframe(
+                                image_review_html(context, image_bytes, image_type),
+                                height=1450, width="stretch", alt="Hotspot street-safety scan based on a KartaView photo",
+                            )
                 st.link_button("Open this location in KartaView", photo["source_url"])
                 st.caption("© Grab and KartaView Contributors · CC BY-SA 4.0. Photos may be older than the crash records.")
             elif search_done:
