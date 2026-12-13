@@ -665,12 +665,17 @@ elif selected_view == "Hotspot review":
 
             st.divider()
             st.markdown("### Nearby street images")
-            st.write("Select a KartaView photo near this hotspot. Its preview and the street-safety scan are separate below.")
-            try:
-                photos = cached_kartaview_photos(hotspot["latitude"], hotspot["longitude"], 500)
-            except Exception:
-                photos = []
-                st.info("Nearby street photos are temporarily unavailable. The crash-data review remains above.")
+            st.write("Find public street photos near this hotspot, then choose one to preview or scan.")
+            photo_search_key = f"{hotspot['latitude']:.6f}:{hotspot['longitude']:.6f}:500"
+            if st.button("Find nearby photos", key=f"find_photos_{photo_search_key}"):
+                st.session_state["kartaview_photo_search_key"] = photo_search_key
+            photos = []
+            search_done = st.session_state.get("kartaview_photo_search_key") == photo_search_key
+            if search_done:
+                try:
+                    photos = cached_kartaview_photos(hotspot["latitude"], hotspot["longitude"], 500)
+                except Exception:
+                    st.info("Nearby street photos are temporarily unavailable. The crash-data review remains above.")
             if photos:
                 photo_index = st.selectbox(
                     "Nearby photo",
@@ -723,14 +728,18 @@ elif selected_view == "Hotspot review":
                     st.image(image_bytes, caption=f"KartaView photo · {photo['distance_m']} m away")
                 with st.container(border=True):
                     st.markdown("**Street-safety scan**")
-                    st.iframe(
-                        image_review_html(context, image_bytes, image_type),
-                        height=1450, width="stretch", alt="Hotspot street-safety scan based on a KartaView photo",
-                    )
+                    st.caption("The first scan downloads about 250 MB of model files to your browser.")
+                    if st.button("Run street-safety scan", key=f"scan_photo_{photo.get('id', photo_index)}"):
+                        st.iframe(
+                            image_review_html(context, image_bytes, image_type),
+                            height=1450, width="stretch", alt="Hotspot street-safety scan based on a KartaView photo",
+                        )
                 st.link_button("Open this location in KartaView", photo["source_url"])
                 st.caption("© Grab and KartaView Contributors · CC BY-SA 4.0. Photos may be older than the crash records.")
-            else:
+            elif search_done:
                 st.info("No nearby KartaView photos could be opened for this hotspot. The crash-record review remains available above.")
+            else:
+                st.caption("Choose Find nearby photos to search for available street imagery.")
 with st.expander("Sources and notes"):
     st.markdown("""
 Toronto data comes from the [City of Toronto Open Data Portal](https://open.toronto.ca/dataset/motor-vehicle-collisions-involving-killed-or-seriously-injured-persons/).
